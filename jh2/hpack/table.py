@@ -201,7 +201,9 @@ class HeaderTable:
         log.debug("Resizing header table to %d from %d", newmax, self._maxsize)
         oldmax = self._maxsize
         self._maxsize = newmax
-        self.resized = newmax != oldmax
+        if newmax != oldmax:
+            # Don't reset it: an earlier change may not have been signaled yet.
+            self.resized = True
         if newmax <= 0:
             self.dynamic_entries.clear()
             self._current_size = 0

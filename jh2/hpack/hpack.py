@@ -226,7 +226,7 @@ class Encoder:
             headers = _dict_to_iterable(headers)
 
         # Before we begin, if the header table size has been changed we need
-        # to signal all changes since last emission appropriately.
+        # to signal the changes since last emission appropriately.
         if self.header_table.resized:
             header_block.append(self._encode_table_size_change())
             self.header_table.resized = False
@@ -346,11 +346,13 @@ class Encoder:
 
     def _encode_table_size_change(self):
         """
-        Produces the encoded form of all header table size change context
-        updates.
+        Produces the encoded form of the header table size change context
+        updates: the smallest size since the last header block if it is below
+        the final one, then the final one (RFC 7541 Section 4.2).
         """
         block = b""
-        for size_bytes in self.table_size_changes:
+        smallest, final = min(self.table_size_changes), self.table_size_changes[-1]
+        for size_bytes in (smallest, final) if smallest < final else (final,):
             size_bytes = encode_integer(size_bytes, 5)
             size_bytes[0] |= 0x20
             block += bytes(size_bytes)

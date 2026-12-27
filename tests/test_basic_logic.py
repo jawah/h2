@@ -962,6 +962,36 @@ class TestBasicClient(object):
         assert len(received_cookies) == 3
         assert cookie_headers == received_cookies
 
+    @pytest.mark.parametrize(
+        "sizes, updates",
+        [
+            ([65536, 100], b"\x3f\x45"),
+            ([100, 65536], b"\x3f\x45\x3f\xe1\xff\x03"),
+            ([100, 100], b"\x3f\x45"),
+        ],
+    )
+    def test_settings_remote_changes_header_table_size_twice(
+        self, frame_factory, sizes, updates
+    ):
+        """
+        Only the smallest and the final HEADER_TABLE_SIZE are signaled: a size
+        above the final one is an error for the remote peer.
+        """
+        c = jh2.connection.H2Connection()
+        c.initiate_connection()
+        for size in sizes:
+            f = frame_factory.build_settings_frame(
+                {jh2.settings.SettingCodes.HEADER_TABLE_SIZE: size}
+            )
+            c.receive_data(f.serialize())
+        c.clear_outbound_data_buffer()
+
+        c.send_headers(1, self.example_request_headers, end_stream=True)
+        # skip the 9 bytes of the frame header
+        block = c.data_to_send()[9:]
+        assert block.startswith(updates)
+        assert block[len(updates)] & 0xE0 != 0x20  # no other update
+
 
 class TestBasicServer(object):
     """
