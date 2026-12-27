@@ -274,16 +274,25 @@ class TestHPACKEncoder:
         e.header_table_size = 40
         assert len(e.header_table.dynamic_entries) == 0
 
-    def test_resizing_header_table_sends_multiple_updates(self):
+    def test_resizing_header_table_sends_smallest_and_final_size(self):
         e = Encoder()
 
+        e.header_table_size = 200
         e.header_table_size = 40
         e.header_table_size = 100
-        e.header_table_size = 40
 
         header_set = [(':method', 'GET')]
         out = e.encode(header_set, huffman=True)
-        assert out == b'\x3F\x09\x3F\x45\x3F\x09\x82'
+        assert out == b'\x3F\x09\x3F\x45\x82'
+
+    def test_repeated_size_keeps_pending_update(self):
+        e = Encoder()
+
+        e.header_table_size = 40
+        e.header_table_size = 40
+
+        out = e.encode([(':method', 'GET')], huffman=True)
+        assert out == b'\x3F\x09\x82'
 
     def test_resizing_header_table_to_same_size_ignored(self):
         e = Encoder()
@@ -300,7 +309,7 @@ class TestHPACKEncoder:
 
         header_set = [(':method', 'GET')]
         out = e.encode(header_set, huffman=True)
-        assert out == b'\x3F\x09\x3F\x45\x3F\x09\x82'
+        assert out == b'\x3F\x09\x82'
 
     def test_resizing_header_table_sends_context_update(self):
         e = Encoder()

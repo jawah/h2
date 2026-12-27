@@ -587,7 +587,10 @@ impl BytesQueueBuffer {
 #[pyclass(module = "jh2._hazmat")]
 pub struct Encoder {
     inner: InternalEncoder<'static>,
-    pending_table_size_update: Vec<u8>,
+    // RFC 7541 4.2: only the smallest and the final table size set since the last
+    // header block are signaled. Each one is kept with its encoded update.
+    smallest_table_size: Option<(u32, Vec<u8>)>,
+    final_table_size: Option<(u32, Vec<u8>)>,
 }
 
 #[pyclass(module = "jh2._hazmat")]
@@ -602,7 +605,8 @@ impl Encoder {
     pub fn py_new() -> Self {
         Encoder {
             inner: InternalEncoder::with_dynamic_size(4096),
-            pending_table_size_update: Vec::new(),
+            smallest_table_size: None,
+            final_table_size: None,
         }
     }
 
@@ -620,7 +624,16 @@ impl Encoder {
         }
 
         // Prepend any pending table size update signal
-        let mut dst = std::mem::take(&mut self.pending_table_size_update);
+        let mut dst = Vec::new();
+        if let (Some(smallest), Some(last)) = (
+            self.smallest_table_size.take(),
+            self.final_table_size.take(),
+        ) {
+            if smallest.0 < last.0 {
+                dst.extend(smallest.1);
+            }
+            dst.extend(last.1);
+        }
 
         py.detach(|| -> PyResult<()> {
             for (header, value, sensitive) in headers {
@@ -680,9 +693,16 @@ impl Encoder {
 
     #[setter]
     pub fn set_header_table_size(&mut self, value: u32) -> PyResult<()> {
+        let mut update = Vec::new();
         self.inner
-            .update_max_dynamic_size(value, &mut self.pending_table_size_update)
-            .map_err(|e| HPACKError::new_err(format!("invalid header table size set: {e:?}")))
+            .update_max_dynamic_size(value, &mut update)
+            .map_err(|e| HPACKError::new_err(format!("invalid header table size set: {e:?}")))?;
+
+        if !matches!(&self.smallest_table_size, Some((size, _)) if *size <= value) {
+            self.smallest_table_size = Some((value, update.clone()));
+        }
+        self.final_table_size = Some((value, update));
+        Ok(())
     }
 }
 
